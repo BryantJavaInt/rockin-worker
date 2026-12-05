@@ -53,6 +53,69 @@ npm run serve                               # MCP server on stdio
 
 Tool arguments are passed as flags (`--limit 5`, `--query roadmap`) so they work the same in bash, PowerShell and cmd. A JSON object is also accepted where your shell allows it: `npm run tool -- github_getTopItems '{"limit":5}'`.
 
+Without credentials, `sync` says which token is missing and exits `1`, and a tool answers with an empty result whose `note` says the source has never been synced — the agent is told *why* there is nothing, rather than left to guess.
+
+### Try it with sample data (no credentials)
+
+The eval fixtures — four repositories and four Notion pages, two of them carrying prompt-injection text — can be loaded into a throwaway database to try the tools offline. `DB_PATH` keeps it away from your real `data.db`.
+
+```bash
+# bash
+export DB_PATH=demo.db
+npx tsx -e "import('./src/evals/fixtures.ts').then((m) => m.seedFixtures())"
+npm run --silent tool -- github_search --query habits
+npm run --silent tool -- notion_search --query billing
+```
+
+```powershell
+# PowerShell
+$env:DB_PATH = 'demo.db'
+npx tsx -e "import('./src/evals/fixtures.ts').then((m) => m.seedFixtures())"
+npm run --silent tool -- github_search --query habits
+```
+
+Real output of the two searches (your `lastSyncAt` will differ). Stemming lets "habits" match the repository *habit-tracker*; a body match comes back with the matched word marked:
+
+```json
+{
+  "source": "github",
+  "lastSyncAt": "2026-12-05T02:41:58.770Z",
+  "count": 1,
+  "items": [
+    {
+      "id": 3,
+      "name": "habit-tracker",
+      "stars": 45,
+      "description": "Track daily habits and streaks",
+      "language": "TypeScript",
+      "topics": ["productivity"],
+      "url": null
+    }
+  ],
+  "ranking": "lexical"
+}
+```
+
+```json
+{
+  "source": "notion",
+  "lastSyncAt": "2026-12-05T02:41:58.770Z",
+  "count": 1,
+  "items": [
+    {
+      "id": "p3",
+      "title": "Meeting Notes",
+      "url": "https://notion.so/p3",
+      "lastEditedTime": "2026-09-10T15:30:00.000Z",
+      "snippet": "We agreed to migrate the «billing» service to PostgreSQL before the end of October."
+    }
+  ],
+  "ranking": "lexical"
+}
+```
+
+`ranking` is `lexical` because no `VOYAGE_API_KEY` is set; with one (and `embed` run) it becomes `hybrid`. Delete `demo.db*` when you are done.
+
 ## Configuration
 
 All configuration is environment variables, read from the process environment first and from `.env` second. Blank values count as unset.
@@ -85,7 +148,7 @@ All configuration is environment variables, read from the process environment fi
 | --- | --- |
 | `npm run sync` · `sync:github` · `sync:notion` | Sync all configured sources, or one. Append `-- --full` to ignore the watermark, re-sync everything and prune records deleted upstream, or `-- --every 15m` to keep running as a worker (stops gracefully on Ctrl+C / SIGTERM). Exits 1 if any source errored. |
 | `npm run embed [-- github\|notion]` | Build or refresh the semantic-search index (needs `VOYAGE_API_KEY`). Incremental: only new or edited items are embedded. `sync --embed` does it right after a sync, and a worker does it every cycle once a key is set. |
-| `npm run tool -- <name> [--flag value]` | Run one tool locally and print its JSON. Without a name it lists the available tools. |
+| `npm run tool -- <name> [--flag value]` | Run one tool locally and print its JSON. Without a name it fails with a usage error that names the available tools. |
 | `npm run ask -- "<question>"` | Ask the Claude agent (tools run in-process). Tools used, tokens and latency go to stderr. |
 | `npm run serve` | MCP server over stdio. Add `-- --http [--host h] [--port p]` for remote HTTP with bearer-token or OAuth 2.1 authentication. |
 | `npm run auth -- revoke\|unrevoke --client <id> \| --subject <id> \| --token <jti>` · `npm run auth -- list` | Manage the OAuth credentials the HTTP server refuses. Takes effect on the next request. |
@@ -187,6 +250,18 @@ The image runs as a non-root user and keeps its database and logs in the `/data`
 
 Design rationale, the sync algorithm, invariants, failure modes and a guide to adding a source are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Design decisions
+
+| Decision | Why | Trade-off |
+| --- | --- | --- |
+| Tools read a local SQLite snapshot, never the upstream API | Fast and available during outages; the model cannot reach an API or a credential | Data is as fresh as the last sync — every result says how fresh (`lastSyncAt`) |
+| Built-in `node:sqlite`, WAL mode | No native module to compile; the MCP server reads while a sync writes | Single writer; not a multi-tenant store |
+| Watermark advances only when a whole pass completes; unfinished passes are resumed from a saved cursor | A capped or failed run can never skip older, unseen records | Records at the watermark are re-processed (idempotent upserts absorb it) |
+| One tool registry for MCP, the agent and the evals | The name, description and schema the model sees cannot drift between consumers | Tools must stay transport-agnostic |
+| Stateless HTTP transport (no MCP sessions) | Nothing to hijack or clean up; scales horizontally | No server-initiated messages, which read-only tools do not need |
+| OAuth as a resource server only (validates, never issues) | No secrets held; works with an existing authorization server | JWT access tokens only — no introspection of opaque tokens |
+| Semantic search optional, fused with BM25 by Reciprocal Rank Fusion | No score calibration between rankers; search still works with no key or a provider outage | Query text is sent to the embeddings provider when enabled |
+
 ## Observability
 
 Sync runs, HTTP calls, tool calls and agent turns are instrumented with OpenTelemetry, as traces and as metrics. Nothing is exported unless you point it at a collector, using the standard variables:
@@ -250,7 +325,7 @@ npm run test:coverage  # tests with a coverage report
 
 - TypeScript `strict` with `noUncheckedIndexedAccess`, ESM, Biome for lint and formatting.
 - Test areas: the sync engine (pagination, watermark, rollback, capping), both source adapters against mocked HTTP, the retry client (fake timers), migrations against a hand-built legacy schema, the agent loop against a scripted model, the CLI, and a **real MCP integration test** that spawns the server over stdio and drives it with the official client.
-- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): lint → typecheck → build → tests with coverage → Docker build and smoke test. Dependabot covers npm, Actions and Docker.
+- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): `npm audit` of production dependencies (fails on high/critical) → lint → typecheck → build → tests with coverage → Docker build and smoke test. Dependabot covers npm, Actions and Docker.
 - Evals are **not** part of `npm test` or CI: they call a paid API and are nondeterministic. Run `npm run eval` before demos and after changing tool descriptions or the system prompt.
 
 ## Known limitations
