@@ -7,6 +7,16 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # @opentelemetry/resources 2.12+ does not accept api 1.10; hold until the 3.x migration.
+      - dependency-name: "@opentelemetry/api"
+        versions: [">=1.10.0"]
+      # The 0.300 exporters require the 3.x SDK line.
+      - dependency-name: "@opentelemetry/exporter-*-otlp-http"
+        versions: [">=0.300.0"]
+      # Biome 2.6 changes lint and Markdown formatting rules.
+      - dependency-name: "@biomejs/biome"
+        versions: [">=2.6.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
