@@ -72,6 +72,8 @@ npm run --silent tool -- notion_search --query billing
 $env:DB_PATH = 'demo.db'
 npx tsx -e "import('./src/evals/fixtures.ts').then((m) => m.seedFixtures())"
 npm run --silent tool -- github_search --query habits
+npm run --silent tool -- notion_search --query billing
+Remove-Item Env:DB_PATH
 ```
 
 Real output of the two searches (your `lastSyncAt` will differ). Stemming lets "habits" match the repository *habit-tracker*; a body match comes back with the matched word marked:
