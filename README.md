@@ -5,7 +5,7 @@
 ![Node](https://img.shields.io/badge/node-%E2%89%A524-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 
-Created and maintained by [Bryant Giorgini](https://github.com/BryantJavaInt).
+Created and maintained by [Bryant Giorgini](https://github.com/BryantJavaInt) — Telematics Engineering · Full Stack & AI Developer.
 
 **Give an LLM agent a trustworthy, always-available view of your data — without letting it near your APIs.**
 
@@ -272,6 +272,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Release notes are in [CHANGELOG.md](CHAN
 
 ## Author and license
 
-Created and maintained by [Bryant Giorgini](https://github.com/BryantJavaInt).
+Created and maintained by [Bryant Giorgini](https://github.com/BryantJavaInt), Full Stack & AI Developer with a background in Telematics Engineering, focused on LLM agents, MCP servers and retrieval (RAG).
 
 © 2026 Bryant Giorgini. Released under the [MIT License](LICENSE): you may use, modify and distribute this software, provided the copyright notice and license text are preserved in all copies and derivative works. Every source file carries an SPDX license identifier and copyright line, and `node dist/main.js --version` prints the author and license. To cite this project, use GitHub's "Cite this repository" button ([CITATION.cff](CITATION.cff)).
