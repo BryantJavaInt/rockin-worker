@@ -165,21 +165,36 @@ export const MIGRATIONS: readonly string[] = [
   `,
 ];
 
-export function migrate(db: DatabaseSync): void {
-  const { user_version: current } = db.prepare('PRAGMA user_version').get() as {
-    user_version: number;
-  };
+const userVersion = (db: DatabaseSync) =>
+  (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
 
-  if (current > MIGRATIONS.length) {
+function assertKnown(version: number): void {
+  if (version > MIGRATIONS.length) {
     throw new Error(
-      `Database schema is v${current} but this build only knows v${MIGRATIONS.length}. ` +
+      `Database schema is v${version} but this build only knows v${MIGRATIONS.length}. ` +
         'Refusing to run against a newer schema — upgrade the application.',
     );
   }
+}
 
-  for (let version = current; version < MIGRATIONS.length; version++) {
-    db.exec('BEGIN');
+/**
+ * Several processes may open the same file at once (a worker and an MCP server after an upgrade).
+ * The version is therefore re-read *inside* a write-locked transaction before each step: a value
+ * read earlier may already be stale, and re-applying a migration another process just committed
+ * fails ("table already exists"). An up-to-date database takes no lock at all.
+ */
+export function migrate(db: DatabaseSync): void {
+  if (userVersion(db) === MIGRATIONS.length) return;
+
+  for (;;) {
+    db.exec('BEGIN IMMEDIATE');
     try {
+      const version = userVersion(db);
+      assertKnown(version);
+      if (version === MIGRATIONS.length) {
+        db.exec('COMMIT');
+        return;
+      }
       db.exec(MIGRATIONS[version] as string);
       db.exec(`PRAGMA user_version = ${version + 1}`);
       db.exec('COMMIT');
