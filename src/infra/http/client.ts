@@ -63,7 +63,10 @@ export type FetchWithRetriesOptions = {
   method?: string;
   body?: string;
   maxAttempts?: number;
-  /** Per-attempt timeout. A hung connection is treated like a network error. */
+  /**
+   * Per-attempt timeout, covering the response body as well as the headers. A hung connection
+   * is treated like a network error; a body that stalls makes reading it reject.
+   */
   timeoutMs?: number;
   /**
    * Longest wait the server may ask for (Retry-After / rate-limit reset) before we give up
@@ -132,11 +135,14 @@ async function fetchWithRetriesImpl(
       continue;
     }
 
-    clearTimeout(timer);
-
     if (response.ok || !isRetryable(response) || isLastAttempt) {
+      // fetch resolves once the headers arrive; the body is still streaming. Leaving the timer
+      // armed lets it abort a body that stalls, which would otherwise hang the caller's
+      // response.json() for good. unref: a pending timer must not keep the process alive.
+      timer.unref();
       return response;
     }
+    clearTimeout(timer);
 
     // A wait the server asked for (Retry-After, or the rate-limit window reset) wins over
     // our own guess — unless it is longer than we are willing to block for.

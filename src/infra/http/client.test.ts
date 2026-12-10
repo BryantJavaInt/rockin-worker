@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Bryant Giorgini
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ensureOk,
@@ -33,6 +35,28 @@ describe('readRetryAfterMs', () => {
 });
 
 describe('fetchWithRetries', () => {
+  it('times out a response whose body stalls after the headers', async () => {
+    // Headers arrive, then the body never finishes: without a timeout on the body, every
+    // caller's response.json() would hang for good.
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{"partial":');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      const response = await fetchWithRetries(`http://127.0.0.1:${port}/`, {
+        timeoutMs: 200,
+        maxAttempts: 1,
+      });
+      await expect(response.json()).rejects.toThrow();
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, 3_000);
+
   it('returns immediately on a 200, without retrying', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
